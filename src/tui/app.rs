@@ -222,10 +222,10 @@ impl AppState {
 
     pub fn open_search_modal(&mut self) {
         let current = self.search_query.clone();
-        let len = current.len();
+        let char_len = current.chars().count();
         self.modal = ModalState::SearchFilter {
             query: current,
-            cursor_pos: len,
+            cursor_pos: char_len,
         };
         self.is_dirty = true;
     }
@@ -339,10 +339,11 @@ impl AppState {
                     close = true;
                 }
                 KeyCode::Backspace => {
-                    if *cursor_pos > 0 && !query.is_empty() {
+                    let char_len = query.chars().count();
+                    if *cursor_pos > 0 && *cursor_pos <= char_len {
                         *cursor_pos -= 1;
-                        if *cursor_pos < query.len() {
-                            query.remove(*cursor_pos);
+                        if let Some((byte_idx, _)) = query.char_indices().nth(*cursor_pos) {
+                            query.remove(byte_idx);
                         }
                         update_query = Some(query.clone());
                     }
@@ -354,7 +355,7 @@ impl AppState {
                     }
                 }
                 KeyCode::Right => {
-                    if *cursor_pos < query.len() {
+                    if *cursor_pos < query.chars().count() {
                         *cursor_pos += 1;
                         self.is_dirty = true;
                     }
@@ -364,8 +365,13 @@ impl AppState {
                     *cursor_pos = 0;
                     update_query = Some(String::new());
                 }
-                KeyCode::Char(c) if *cursor_pos <= query.len() => {
-                    query.insert(*cursor_pos, c);
+                KeyCode::Char(c) => {
+                    let byte_idx = query
+                        .char_indices()
+                        .nth(*cursor_pos)
+                        .map(|(b, _)| b)
+                        .unwrap_or(query.len());
+                    query.insert(byte_idx, c);
                     *cursor_pos += 1;
                     update_query = Some(query.clone());
                 }
@@ -424,12 +430,22 @@ impl AppState {
             }
 
             KeyCode::PageUp => {
-                self.scroll_up(15, 10_000, 30);
+                let total_lines = if self.search_query.is_empty() {
+                    self.selected_service().map(|s| s.buffer.len()).unwrap_or(0)
+                } else {
+                    self.search_match_count
+                };
+                self.scroll_up(15, total_lines, 30);
                 None
             }
 
             KeyCode::PageDown => {
-                self.scroll_down(15, 10_000, 30);
+                let total_lines = if self.search_query.is_empty() {
+                    self.selected_service().map(|s| s.buffer.len()).unwrap_or(0)
+                } else {
+                    self.search_match_count
+                };
+                self.scroll_down(15, total_lines, 30);
                 None
             }
 

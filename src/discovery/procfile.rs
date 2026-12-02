@@ -79,7 +79,8 @@ pub fn detect_port_in_command(cmd: &str) -> Option<u16> {
     let patterns = ["--port ", "--port=", "-p ", "port="];
     for pat in &patterns {
         if let Some(pos) = lower.find(pat) {
-            let after = &cmd[pos + pat.len()..];
+            // Slice `lower` (not `cmd`) because Unicode case-folding can change byte offsets
+            let after = &lower[pos + pat.len()..];
             let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
             if let Ok(port) = digits.parse::<u16>() {
                 if port > 0 {

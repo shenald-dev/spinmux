@@ -416,3 +416,49 @@ fn test_terminal_guard_idempotent_restoration() {
     assert!(TerminalGuard::restore_terminal().is_ok());
     assert!(TerminalGuard::restore_terminal().is_ok());
 }
+
+#[test]
+fn test_unicode_service_name_search_highlight_and_cursor_no_panic() {
+    let buf = Arc::new(RingBuffer::new(100, 1024 * 1024));
+    buf.push(LogEntry::new(
+        "тест_сервис_длинный",
+        LogStream::Stdout,
+        "İİİİİİ error in İstanbul service 🚀",
+    ));
+
+    let services = vec![ServiceViewData {
+        id: "svc-utf8".to_string(),
+        name: "тест_сервис_длинный_имя".to_string(),
+        command: "python app.py".to_string(),
+        status: ProcessStatus::Running(999),
+        pid: Some(999),
+        port: Some(3000),
+        subdomain: "svc-utf8".to_string(),
+        restart_count: 0,
+        uptime: Some(Duration::from_secs(5)),
+        memory_bytes: 0,
+        cpu_percentage: 0.0,
+        buffer: buf,
+    }];
+
+    let mut app = AppState::new(services, 8080);
+
+    // Search modal with multi-byte UTF-8 input and cursor movement
+    app.open_search_modal();
+    app.handle_key_event(make_key_event(KeyCode::Char('🚀'), KeyModifiers::NONE));
+    app.handle_key_event(make_key_event(KeyCode::Char('e'), KeyModifiers::NONE));
+    app.handle_key_event(make_key_event(KeyCode::Left, KeyModifiers::NONE));
+    app.handle_key_event(make_key_event(KeyCode::Backspace, KeyModifiers::NONE));
+    app.handle_key_event(make_key_event(KeyCode::Enter, KeyModifiers::NONE));
+    assert_eq!(app.search_query, "e");
+
+    // Set query with expanding Unicode log line and render without panic
+    app.set_search_query("error".to_string());
+    let backend = TestBackend::new(120, 40);
+    let mut terminal = Terminal::new(backend).expect("create test terminal");
+    terminal
+        .draw(|frame| {
+            render(frame, &mut app);
+        })
+        .expect("draw unicode TUI without panic");
+}

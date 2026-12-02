@@ -345,15 +345,18 @@ async fn handle_websocket_upgrade(
         ));
     }
 
-    // 3. Read upstream handshake response headers
+    // 3. Read upstream handshake response headers with timeout
     let mut resp_buf = Vec::with_capacity(2048);
     let mut temp = [0u8; 1024];
     let header_end;
+    let handshake_deadline = tokio::time::Instant::now() + Duration::from_secs(10);
 
     loop {
-        let n = match backend_stream.read(&mut temp).await {
-            Ok(n) if n > 0 => n,
-            Ok(_) => {
+        let n = match tokio::time::timeout_at(handshake_deadline, backend_stream.read(&mut temp))
+            .await
+        {
+            Ok(Ok(n)) if n > 0 => n,
+            Ok(Ok(_)) => {
                 let err = std::io::Error::new(
                     std::io::ErrorKind::UnexpectedEof,
                     "Upstream server closed connection during handshake",
@@ -365,7 +368,19 @@ async fn handle_websocket_upgrade(
                     req.headers(),
                 ));
             }
-            Err(err) => {
+            Ok(Err(err)) => {
+                return Ok(build_502_bad_gateway(
+                    &service,
+                    target_port,
+                    &err,
+                    req.headers(),
+                ));
+            }
+            Err(_) => {
+                let err = std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "Timed out reading upstream WebSocket handshake response",
+                );
                 return Ok(build_502_bad_gateway(
                     &service,
                     target_port,
@@ -543,7 +558,11 @@ fn build_502_bad_gateway(
   <div class="footer">spinmux ephemeral virtual localhost reverse proxy</div>
 </body>
 </html>"#,
-            service.definition.name, target_port, status_str, err, stderr_html
+            html_escape(&service.definition.name),
+            target_port,
+            html_escape(&status_str),
+            html_escape(&err.to_string()),
+            stderr_html
         );
 
         Response::builder()
@@ -603,7 +622,7 @@ fn build_503_service_unavailable(
         } else {
             let list = available_subdomains
                 .iter()
-                .map(|s| format!("<li><code>{s}.localhost</code></li>"))
+                .map(|s| format!("<li><code>{}.localhost</code></li>", html_escape(s)))
                 .collect::<Vec<_>>()
                 .join("\n");
             format!("<h3>Available Virtual Subdomains:</h3><ul>{list}</ul>")
@@ -630,7 +649,8 @@ fn build_503_service_unavailable(
   <div class="footer">spinmux ephemeral virtual localhost reverse proxy</div>
 </body>
 </html>"#,
-            reason, available_html
+            html_escape(reason),
+            available_html
         );
 
         builder
@@ -694,6 +714,7 @@ async fn build_overview_page(
                 "http://{}.localhost:{}",
                 svc.definition.subdomain, proxy_port
             );
+            let escaped_link = html_escape(&link);
             rows.push_str(&format!(
                 r#"<tr>
   <td><strong>{}</strong></td>
@@ -702,11 +723,11 @@ async fn build_overview_page(
   <td><code>{}</code></td>
   <td>{}</td>
 </tr>"#,
-                svc.definition.name,
-                link,
-                link,
+                html_escape(&svc.definition.name),
+                escaped_link,
+                escaped_link,
                 svc.assigned_port,
-                svc.definition.command,
+                html_escape(&svc.definition.command),
                 status_badge
             ));
         }

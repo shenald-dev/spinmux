@@ -184,10 +184,12 @@ impl Supervisor {
         let mut map = self.services.write().await;
         map.insert(definition.id.clone(), service.clone());
         if definition.id != definition.name {
-            map.insert(definition.name.clone(), service.clone());
+            map.entry(definition.name.clone())
+                .or_insert_with(|| service.clone());
         }
         if !definition.subdomain.is_empty() {
-            map.insert(definition.subdomain.clone(), service.clone());
+            map.entry(definition.subdomain.clone())
+                .or_insert_with(|| service.clone());
         }
 
         Ok(service)

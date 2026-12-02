@@ -222,8 +222,9 @@ fn render_service_cockpit(frame: &mut Frame, area: Rect, app: &AppState, theme: 
 
             let prefix = if is_selected { "▶ " } else { "  " };
 
-            let name_display = if svc.name.len() > 14 {
-                format!("{}...", &svc.name[..11])
+            let name_display = if svc.name.chars().count() > 14 {
+                let truncated: String = svc.name.chars().take(11).collect();
+                format!("{}...", truncated)
             } else {
                 svc.name.clone()
             };
@@ -335,7 +336,7 @@ fn render_log_stream(frame: &mut Frame, area: Rect, app: &mut AppState, theme: &
     }
 
     let buffer = selected_svc.unwrap().buffer.clone();
-    let raw_entries = buffer.snapshot(10_000);
+    let raw_entries = buffer.read_recent(10_000);
 
     // Apply search filter if active
     let filter_active = !app.search_query.is_empty();
@@ -346,22 +347,19 @@ fn render_log_stream(frame: &mut Frame, area: Rect, app: &mut AppState, theme: &
     };
 
     let filtered_entries: Vec<Arc<LogEntry>> = if filter_active {
+        let query_lower = app.search_query.to_lowercase();
         raw_entries
             .into_iter()
             .filter(|entry| {
                 if let Some(ref re) = regex_opt {
                     re.is_match(&entry.message)
                 } else {
-                    entry
-                        .message
-                        .to_lowercase()
-                        .contains(&app.search_query.to_lowercase())
+                    entry.message.to_lowercase().contains(&query_lower)
                 }
             })
-            .map(Arc::new)
             .collect()
     } else {
-        raw_entries.into_iter().map(Arc::new).collect()
+        raw_entries
     };
 
     app.search_match_count = filtered_entries.len();
@@ -960,14 +958,18 @@ fn highlight_search_matches<'a>(
         .fg(Color::Black)
         .add_modifier(Modifier::BOLD);
 
-    let query_lower = query.to_lowercase();
+    let Ok(case_insensitive_re) = regex::RegexBuilder::new(&regex::escape(query))
+        .case_insensitive(true)
+        .build()
+    else {
+        return spans;
+    };
+
     let mut out_spans = Vec::new();
 
     for span in spans {
         let content = span.content.as_ref();
-        let content_lower = content.to_lowercase();
-
-        if !content_lower.contains(&query_lower) {
+        if !case_insensitive_re.is_match(content) {
             out_spans.push(span);
             continue;
         }
@@ -975,18 +977,18 @@ fn highlight_search_matches<'a>(
         let mut last_idx = 0;
         let original_style = span.style;
 
-        for (match_idx, _) in content_lower.match_indices(&query_lower) {
-            if match_idx > last_idx {
+        for m in case_insensitive_re.find_iter(content) {
+            if m.start() > last_idx {
                 out_spans.push(Span::styled(
-                    content[last_idx..match_idx].to_string(),
+                    content[last_idx..m.start()].to_string(),
                     original_style,
                 ));
             }
             out_spans.push(Span::styled(
-                content[match_idx..match_idx + query.len()].to_string(),
+                content[m.start()..m.end()].to_string(),
                 highlight_style,
             ));
-            last_idx = match_idx + query.len();
+            last_idx = m.end();
         }
 
         if last_idx < content.len() {

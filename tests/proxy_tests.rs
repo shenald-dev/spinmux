@@ -506,3 +506,53 @@ async fn test_root_domain_cockpit_overview() {
 
     proxy.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn test_html_diagnostic_responses_escape_special_chars() {
+    let supervisor = Arc::new(Supervisor::new().unwrap());
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let closed_port = listener.local_addr().unwrap().port();
+    drop(listener);
+
+    let svc_def = create_mock_service_def("<script>alert(1)</script>", "xss-test", closed_port);
+    let supervised = supervisor
+        .add_service(svc_def, Some(closed_port))
+        .await
+        .unwrap();
+    let _ = supervised.status_tx.send(ProcessStatus::Running(7001));
+
+    let proxy = ProxyServer::spawn(0, supervisor).await.unwrap();
+    let proxy_port = proxy.port();
+    let client = build_test_client();
+
+    // 502 HTML must escape service name
+    let req_502 = Request::builder()
+        .uri(format!("http://127.0.0.1:{proxy_port}/"))
+        .header(HOST, format!("xss-test.localhost:{proxy_port}"))
+        .header(ACCEPT, "text/html")
+        .body(full_body(""))
+        .unwrap();
+    let res_502 = client.request(req_502).await.unwrap();
+    assert_eq!(res_502.status(), StatusCode::BAD_GATEWAY);
+    let body_502 = res_502.into_body().collect().await.unwrap().to_bytes();
+    let html_502 = String::from_utf8_lossy(&body_502);
+    assert!(!html_502.contains("<script>alert(1)</script>"));
+    assert!(html_502.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+
+    // Overview HTML must escape service name
+    let req_overview = Request::builder()
+        .uri(format!("http://127.0.0.1:{proxy_port}/_spinmux"))
+        .header(HOST, format!("localhost:{proxy_port}"))
+        .header(ACCEPT, "text/html")
+        .body(full_body(""))
+        .unwrap();
+    let res_overview = client.request(req_overview).await.unwrap();
+    assert_eq!(res_overview.status(), StatusCode::OK);
+    let body_overview = res_overview.into_body().collect().await.unwrap().to_bytes();
+    let html_overview = String::from_utf8_lossy(&body_overview);
+    assert!(!html_overview.contains("<script>alert(1)</script>"));
+    assert!(html_overview.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+
+    proxy.shutdown().await.unwrap();
+}

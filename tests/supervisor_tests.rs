@@ -345,3 +345,27 @@ async fn test_supervisor_start_all_and_stop_all() {
     assert!(supervisor.status("s1").await.unwrap().is_stopped());
     assert!(supervisor.status("s2").await.unwrap().is_stopped());
 }
+
+#[tokio::test]
+async fn test_add_service_collision_preserves_primary_service() {
+    let supervisor = Supervisor::new().expect("Supervisor initialization failed");
+
+    let primary = create_mock_service("web", "cmd.exe", &["/C", "exit 0"]);
+    let mut secondary = create_mock_service("web", "cmd.exe", &["/C", "exit 0"]);
+    secondary.id = "npm:web".to_string();
+    secondary.subdomain = "npm-web".to_string();
+
+    supervisor.add_service(primary, Some(3001)).await.unwrap();
+    supervisor.add_service(secondary, Some(3002)).await.unwrap();
+
+    let all = supervisor.all_services().await;
+    assert_eq!(all.len(), 2);
+
+    let primary_svc = supervisor.get_service("web").await.unwrap();
+    assert_eq!(primary_svc.definition.id, "web");
+    assert_eq!(primary_svc.assigned_port, 3001);
+
+    let secondary_svc = supervisor.get_service("npm:web").await.unwrap();
+    assert_eq!(secondary_svc.definition.id, "npm:web");
+    assert_eq!(secondary_svc.assigned_port, 3002);
+}

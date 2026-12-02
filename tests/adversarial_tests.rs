@@ -78,34 +78,18 @@ fn test_procfile_crlf_and_whitespace_torture() {
 }
 
 #[test]
-fn test_reproduce_unicode_index_out_of_bounds_panic() {
-    // EMPIRICAL BUG REPRODUCTION:
-    // In src/discovery/procfile.rs:78:
-    // `let lower = cmd.to_lowercase();`
-    // `pos = lower.find(pat)` searches in `lower`.
-    // Then `&cmd[pos + pat.len()..]` indexes `cmd`!
+fn test_unicode_expanding_lowercase_no_out_of_bounds_panic() {
     // Turkish uppercase dotted I (\u{0130}) expands from 2 to 3 bytes in lowercase.
-    // When multiple expanding characters exist, `pos + pat.len()` exceeds `cmd.len()`,
-    // triggering a panic: `start byte index X is out of bounds for string of length Y`.
+    // Verify detect_port_in_command does not panic and accurately extracts the port.
     let cmd = "İİİİİİİİİİ node server.js --port 8080";
-    let result = std::panic::catch_unwind(|| detect_port_in_command(cmd));
-    assert!(
-        result.is_err(),
-        "CRITICAL BUG: detect_port_in_command panics with slice out of bounds on Unicode strings with length expansion"
-    );
+    assert_eq!(detect_port_in_command(cmd), Some(8080));
 }
 
 #[test]
-fn test_reproduce_unicode_non_char_boundary_panic() {
-    // EMPIRICAL BUG REPRODUCTION:
-    // When byte index shift causes `pos + pat.len()` to land inside a multi-byte UTF-8 char,
-    // Rust panics with: `byte index X is not a char boundary; it is inside '...'`.
+fn test_unicode_expanding_lowercase_with_multibyte_after_port_no_panic() {
+    // Ensure byte offsets never split a multi-byte UTF-8 character after `--port `.
     let cmd = "İİİnode --port 3🔥00";
-    let result = std::panic::catch_unwind(|| detect_port_in_command(cmd));
-    assert!(
-        result.is_err(),
-        "CRITICAL BUG: detect_port_in_command panics on non-char boundary when byte offsets shift"
-    );
+    assert_eq!(detect_port_in_command(cmd), Some(3));
 }
 
 #[test]

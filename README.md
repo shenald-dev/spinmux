@@ -144,15 +144,14 @@ spinmux
 spinmux [OPTIONS]
 
 Options:
-  -d, --dir <PATH>        Target project directory [default: .]
-  -p, --port <PORT>       Reverse proxy port [default: 8080]
-  -c, --config <FILE>     Explicit configuration file override
-      --services <NAMES>  Comma-separated list of services to start
-      --no-proxy          Disable virtual localhost reverse proxy
-      --headless          Run in headless daemon mode (no TUI)
-      --dry-run           Print discovered services and exit without running
-  -h, --help              Print help
-  -V, --version           Print version
+  -d, --dir <DIR>               Target working directory to discover services from (defaults to current dir) [default: .]
+  -c, --config <CONFIG>         Explicit path to a service configuration file (Procfile, package.json, or compose.yaml)
+  -s, --services <SERVICES>...  Filter specific services to run (can be repeated or comma-separated)
+  -p, --port <PORT>             Port for the virtual localhost reverse proxy [default: 8080]
+      --headless                Run in headless mode without interactive TUI (ideal for CI, scripting, or background supervision)
+      --dry-run                 Discover and print all resolved services and configuration, then exit immediately
+  -h, --help                    Print help
+  -V, --version                 Print version
 ```
 
 ---

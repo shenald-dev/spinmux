@@ -8,7 +8,9 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{watch, Mutex, RwLock};
 
 use super::job_object::WinJob;
-use super::posix_fallback::configure_posix_command;
+use super::posix_fallback::{
+    configure_posix_command, force_kill_posix_process_group, terminate_posix_process_group,
+};
 use crate::discovery::ServiceDefinition;
 use crate::ringbuf::{spawn_stream_reader, LogEntry, LogStream, RingBuffer};
 
@@ -484,7 +486,8 @@ fn start_supervised_child(
 
             tokio::select! {
                 _ = &mut stop_rx => {
-                    // Graceful stop requested
+                    // Graceful stop requested: signal POSIX process group before grace timeout
+                    let _ = terminate_posix_process_group(pid);
                     let grace_timeout = tokio::time::sleep(Duration::from_millis(1500));
                     tokio::pin!(grace_timeout);
 
@@ -494,8 +497,9 @@ fn start_supervised_child(
                             let _ = svc_clone.status_tx.send(ProcessStatus::Stopped(code));
                         }
                         _ = &mut grace_timeout => {
-                            // Force terminate via Job Object / kill
+                            // Force terminate via Job Object / POSIX process group / kill
                             let _ = svc_clone.job.terminate(1);
+                            let _ = force_kill_posix_process_group(pid);
                             let _ = child.kill().await;
                             let _ = svc_clone.status_tx.send(ProcessStatus::Stopped(Some(1)));
                         }
@@ -622,8 +626,10 @@ async fn stop_supervised_child(
     .await;
 
     if wait_res.is_err() {
-        // Force terminate via Job Object
+        // Force terminate via Job Object / POSIX process group
         let _ = service.job.terminate(1);
+        let pid = service.current_pid.load(Ordering::SeqCst);
+        let _ = force_kill_posix_process_group(pid);
         service.current_pid.store(0, Ordering::SeqCst);
         let _ = service.status_tx.send(ProcessStatus::Stopped(Some(1)));
     }

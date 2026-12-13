@@ -20,11 +20,37 @@ mod unix_impl {
     }
 
     pub fn kill_posix_process_group(pgid: i32, sig: i32) -> std::io::Result<()> {
+        if pgid <= 0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "pgid must be positive",
+            ));
+        }
         let ret = unsafe { libc::killpg(pgid, sig) };
         if ret != 0 {
             return Err(std::io::Error::last_os_error());
         }
         Ok(())
+    }
+
+    pub fn terminate_posix_process_group(pgid: u32) -> std::io::Result<()> {
+        let Ok(pgid_i32) = i32::try_from(pgid) else {
+            return Ok(());
+        };
+        if pgid_i32 <= 0 {
+            return Ok(());
+        }
+        kill_posix_process_group(pgid_i32, libc::SIGTERM)
+    }
+
+    pub fn force_kill_posix_process_group(pgid: u32) -> std::io::Result<()> {
+        let Ok(pgid_i32) = i32::try_from(pgid) else {
+            return Ok(());
+        };
+        if pgid_i32 <= 0 {
+            return Ok(());
+        }
+        kill_posix_process_group(pgid_i32, libc::SIGKILL)
     }
 }
 
@@ -40,6 +66,24 @@ pub fn configure_posix_command(_cmd: &mut tokio::process::Command) {
 pub fn kill_posix_process_group(_pgid: i32, _sig: i32) -> std::io::Result<()> {
     #[cfg(unix)]
     return unix_impl::kill_posix_process_group(_pgid, _sig);
+    #[cfg(not(unix))]
+    Ok(())
+}
+
+/// Sends SIGTERM to a POSIX process group (guarded against pgid == 0).
+/// No-op on non-Unix platforms.
+pub fn terminate_posix_process_group(_pgid: u32) -> std::io::Result<()> {
+    #[cfg(unix)]
+    return unix_impl::terminate_posix_process_group(_pgid);
+    #[cfg(not(unix))]
+    Ok(())
+}
+
+/// Sends SIGKILL to a POSIX process group (guarded against pgid == 0).
+/// No-op on non-Unix platforms.
+pub fn force_kill_posix_process_group(_pgid: u32) -> std::io::Result<()> {
+    #[cfg(unix)]
+    return unix_impl::force_kill_posix_process_group(_pgid);
     #[cfg(not(unix))]
     Ok(())
 }

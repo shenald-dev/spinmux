@@ -369,3 +369,10 @@ async fn test_add_service_collision_preserves_primary_service() {
     assert_eq!(secondary_svc.definition.id, "npm:web");
     assert_eq!(secondary_svc.assigned_port, 3002);
 }
+
+#[test]
+fn test_posix_process_group_zero_pgid_guard() {
+    // Passing pgid 0 must be a safe no-op and never signal the caller's own process group
+    spinmux::supervisor::terminate_posix_process_group(0).unwrap();
+    spinmux::supervisor::force_kill_posix_process_group(0).unwrap();
+}

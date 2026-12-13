@@ -556,3 +556,44 @@ async fn test_html_diagnostic_responses_escape_special_chars() {
 
     proxy.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn test_proxy_preserves_multi_value_request_headers() {
+    let mock = MockHttpServer::start("multi_hdr").await;
+    let mock_port = mock.port();
+
+    let supervisor = Arc::new(Supervisor::new().unwrap());
+    let svc_def = create_mock_service_def("multi_hdr_app", "multi", mock_port);
+    let supervised = supervisor
+        .add_service(svc_def, Some(mock_port))
+        .await
+        .unwrap();
+    let _ = supervised.status_tx.send(ProcessStatus::Running(8001));
+
+    let proxy = ProxyServer::spawn(0, supervisor).await.unwrap();
+    let proxy_port = proxy.port();
+    let client = build_test_client();
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri(format!("http://127.0.0.1:{proxy_port}/echo"))
+        .header(HOST, format!("multi.localhost:{proxy_port}"))
+        .header("x-multi-test", "alpha")
+        .header("x-multi-test", "beta")
+        .header("x-multi-test", "gamma")
+        .body(full_body("ok"))
+        .unwrap();
+
+    let res = client.request(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let echoed = res
+        .headers()
+        .get("x-echo-multi-test")
+        .expect("Upstream must receive x-multi-test headers")
+        .to_str()
+        .unwrap();
+    assert_eq!(echoed, "alpha,beta,gamma");
+
+    mock.shutdown().await;
+    proxy.shutdown().await.unwrap();
+}

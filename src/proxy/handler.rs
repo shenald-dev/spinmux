@@ -207,11 +207,11 @@ async fn forward_to_service(
     *upstream_req.uri_mut() = target_uri;
     *upstream_req.version_mut() = parts.version;
 
-    // Copy original headers
+    // Copy original headers (preserving multi-value headers such as repeated Cookie/Accept)
     for (name, value) in &parts.headers {
         upstream_req
             .headers_mut()
-            .insert(name.clone(), value.clone());
+            .append(name.clone(), value.clone());
     }
 
     // Inject standard proxy headers

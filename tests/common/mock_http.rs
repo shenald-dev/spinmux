@@ -448,6 +448,17 @@ async fn handle_mock_request(
         if let Some(host) = parts.headers.get(HOST) {
             res.headers_mut().insert("x-echo-host", host.clone());
         }
+        let multi_vals: Vec<&str> = parts
+            .headers
+            .get_all("x-multi-test")
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .collect();
+        if !multi_vals.is_empty() {
+            if let Ok(joined) = hyper::header::HeaderValue::from_str(&multi_vals.join(",")) {
+                res.headers_mut().insert("x-echo-multi-test", joined);
+            }
+        }
 
         return Ok(res);
     }
